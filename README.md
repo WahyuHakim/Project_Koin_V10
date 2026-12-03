@@ -4,7 +4,7 @@ Sistem deteksi jumlah, jenis, dan nilai mata uang koin dunia dari berbagai sudut
 
 ## Arsitektur Algoritma Tri-Mode Vision Engine (v10.0)
 
-Sistem dirancang untuk mengatasi kelemahan deteksi lingkaran klasik ketika berhadapan dengan sudut kamera miring (koin berbentuk elips), pantulan cahaya logam (*specular highlight*), serta koin yang saling menumpuk:
+Sistem dirancang untuk mengatasi kelemahan deteksi lingkaran klasik ketika berhadapan dengan sudut kamera miring (koin berbentuk elips), pantulan cahaya lo0gam (*specular highlight*), serta koin yang saling menumpuk:
 
 1. **Exterior Background Flood-Fill (Penutup Lubang Internal):**
    Menyebarkan *flood-fill* hanya dari piksel latar belakang di tepi luar citra. Seluruh pantulan cahaya putih atau relief ukiran di dalam batas koin otomatis tertutup rapat menjadi satu piringan solid (*solid foreground mask*).

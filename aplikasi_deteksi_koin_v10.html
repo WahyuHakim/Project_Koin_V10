@@ -2006,7 +2006,7 @@
             <div class="btn-sticker-wrap">
                 <!-- Stiker #5: hati.png (sudut kanan atas tombol Kamera Live) -->
                 <img src="/static/stickers/hati.png" class="y2k-sticker sticker-hati" onerror="this.style.display='none'" alt="">
-                <button id="btnCamera" class="cas-pill-btn btn-blue"><svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="1.5"/><path d="M5 4.5L6.2 2.5h3.6L11 4.5"/><circle cx="8" cy="9" r="2.5"/></svg> Kamera Live</button>
+                <button id="btnCamera" class="cas-pill-btn btn-blue"><svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="1.5"/><path d="M5 4.5L6.2 2.5h3.6L11 4.5"/><circle cx="8" cy="9" r="2.5"/></svg> KAMERA </button>
             </div>
             <button id="btnReset" class="cas-pill-btn btn-red btn-sm"><svg class="svg-ico svg-ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 4 13 4"/><path d="M5.5 4V2.5h5V4"/><path d="M4 4l.8 9.5a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9L12 4"/><line x1="6.5" y1="7" x2="6.5" y2="11.5"/><line x1="9.5" y1="7" x2="9.5" y2="11.5"/></svg> Reset</button>
             <!-- Stiker #3: digicam.png (tepi kanan deretan tombol header kanan atas) -->
@@ -2209,7 +2209,11 @@
                     <div style="display:flex;gap:14px;align-items:flex-start;">
                         <div style="flex-shrink:0;">
                             <canvas id="rectCanvas" width="100" height="100" style="border:2px solid #ffffff;border-radius:16px;background:rgba(255,255,255,0.85);box-shadow:0 6px 14px rgba(56,189,248,0.18);"></canvas>
-                            <div id="lblCoinId" style="text-align:center;font-size:11px;font-weight:900;color:#1e293b;margin-top:5px;">Pilih koin</div>
+                            <div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:5px;">
+                                <button type="button" id="btnPrevCoin" title="Koin Sebelumnya" style="border:1.5px solid #93c5fd;background:linear-gradient(180deg,#ffffff,#e0f2fe);color:#0369a1;border-radius:999px;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;"><svg class="svg-ico svg-ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="10 3 5 8 10 13"/></svg></button>
+                                <span id="lblCoinId" style="text-align:center;font-size:11px;font-weight:900;color:#1e293b;min-width:56px;">Pilih koin</span>
+                                <button type="button" id="btnNextCoin" title="Koin Berikutnya" style="border:1.5px solid #93c5fd;background:linear-gradient(180deg,#ffffff,#e0f2fe);color:#0369a1;border-radius:999px;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;"><svg class="svg-ico svg-ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 3 11 8 6 13"/></svg></button>
+                            </div>
                         </div>
                         <div style="flex:1;font-size:12px;">
                             <label style="font-weight:900;font-size:10.5px;color:#334155;text-transform:uppercase;">Jenis / Nominal:</label>
@@ -2365,11 +2369,11 @@
 const API = "http://127.0.0.1:5000";
 
 const COIN_CATALOG = {
-    "IDR_100":        { nominal: 100,  simbol: "Rp ", diameter_mm: 23.0, warna: "perak",    label: "Rp 100" },
-    "IDR_200":        { nominal: 200,  simbol: "Rp ", diameter_mm: 25.0, warna: "perak",    label: "Rp 200" },
-    "IDR_500_PERAK":  { nominal: 500,  simbol: "Rp ", diameter_mm: 27.0, warna: "perak",    label: "Rp 500" },
-    "IDR_500_KUNING": { nominal: 500,  simbol: "Rp ", diameter_mm: 24.0, warna: "kuningan", label: "Rp 500 (Kuningan)" },
-    "IDR_1000":       { nominal: 1000, simbol: "Rp ", diameter_mm: 24.1, warna: "perak",    label: "Rp 1000" },
+    "IDR_100":        { nominal: 100,  simbol: "Rp ", diameter_mm: 23.0,  warna: "perak",    label: "Rp 100" },
+    "IDR_200":        { nominal: 200,  simbol: "Rp ", diameter_mm: 25.0,  warna: "perak",    label: "Rp 200" },
+    "IDR_500_PERAK":  { nominal: 500,  simbol: "Rp ", diameter_mm: 27.0,  warna: "perak",    label: "Rp 500" },
+    "IDR_500_KUNING": { nominal: 500,  simbol: "Rp ", diameter_mm: 27.0,  warna: "kuningan", label: "Rp 500 (Kuningan)" },
+    "IDR_1000":       { nominal: 1000, simbol: "Rp ", diameter_mm: 24.15, warna: "perak",    label: "Rp 1000" },
 };
 
 let currentImage = null;
@@ -2381,6 +2385,8 @@ let selectedIdx = -1;
 let addingManual = false;
 let pipelineImages = null;
 let celenganSesi = [];
+let manualPxPerMm = null;
+let manualPxPerMmBackend = null;
 
 // Crop state
 let cropMode = false;
@@ -2389,6 +2395,50 @@ let cropRect = null;
 
 // Camera
 let cameraStream = null;
+
+function resetCalibrationState() {
+    manualPxPerMm = null;
+    manualPxPerMmBackend = null;
+    lastCalibText = "Default (Rasio Auto)";
+}
+
+function clearAllDetectionState(opts = {}) {
+    if (rupiahAnimFrame) {
+        cancelAnimationFrame(rupiahAnimFrame);
+        rupiahAnimFrame = null;
+    }
+    detectedCoins = [];
+    selectedIdx = -1;
+    pipelineImages = null;
+    addingManual = false;
+    celenganSesi = [];
+    lastTotalIDR = 0;
+    displayedTotalIDR = 0;
+    lastProcessMs = 0;
+    resetCalibrationState();
+    if (opts.clearImage !== false) {
+        currentImage = null;
+        currentImageFile = null;
+        const upEl = document.getElementById("uploadInput");
+        if (upEl) upEl.value = "";
+    }
+    const addBtn = document.getElementById("btnAddCoin");
+    if (addBtn) addBtn.textContent = "+ Tambah Koin Manual";
+    const engBadge = document.getElementById("badgeEngine");
+    if (engBadge) engBadge.textContent = "Siap Menganalisis";
+    updateMonitorWidget();
+    updateCelengan();
+    render();
+}
+
+// Pastikan overlay di atas kanvas tidak pernah menghalangi klik pada mainCanvas
+["y2kScannerOverlay", "cameraGuide", "guideCanvas"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.pointerEvents = "none";
+});
+document.querySelectorAll("#y2kScannerOverlay *").forEach(el => {
+    el.style.pointerEvents = "none";
+});
 
 const mainCanvas = document.getElementById("mainCanvas");
 const ctx = mainCanvas.getContext("2d");
@@ -2538,7 +2588,9 @@ async function runDetection() {
     const h = Math.max(260, Math.round((currentImage.height / currentImage.width) * 800));
     mainCanvas.width = w;
     mainCanvas.height = h;
-    lastCalibText = "Default (Rasio Auto)";
+    if (!manualPxPerMm) {
+        lastCalibText = "Default (Rasio Auto)";
+    }
 
     const scanToken = startLaserScan();
     const t0 = performance.now();
@@ -2568,6 +2620,9 @@ async function detectBackend() {
     fd.append("sensitivitas", sens);
     fd.append("use_clahe", useClahe);
     fd.append("remove_bg", removeBg);
+    if (manualPxPerMmBackend && manualPxPerMmBackend > 0) {
+        fd.append("px_per_mm", manualPxPerMmBackend.toFixed(4));
+    }
 
     try {
         document.getElementById("badgeEngine").innerHTML = `${y2kIcon("hourglass", "svg-ico-sm")} Memproses via Python OpenCV...`;
@@ -3015,12 +3070,21 @@ function render() {
 
 function updateInspector() {
     rctx.clearRect(0, 0, 100, 100);
+    const btnSetRef = document.getElementById("btnSetRef");
     if (selectedIdx < 0 || selectedIdx >= detectedCoins.length) {
         document.getElementById("lblCoinId").textContent = "Pilih koin";
         document.getElementById("coinMetaInfo").textContent = "";
+        document.getElementById("selectClass").value = "UNCLASSIFIED";
+        document.getElementById("lblRx").textContent = "0px";
+        document.getElementById("lblRy").textContent = "0px";
+        document.getElementById("sliderRx").value = 55;
+        document.getElementById("sliderRy").value = 40;
+        if (btnSetRef) btnSetRef.innerHTML = `${y2kIcon("target", "svg-ico-sm")} Jadikan Referensi`;
         return;
     }
     const coin = detectedCoins[selectedIdx];
+    const liveRadius = (Number(coin.rx) + Number(coin.ry)) / 2;
+    coin.radius = liveRadius;
     document.getElementById("lblCoinId").textContent = `Koin #${selectedIdx + 1}`;
     document.getElementById("selectClass").value = coin.code;
     document.getElementById("sliderRx").value = coin.rx;
@@ -3028,9 +3092,16 @@ function updateInspector() {
     document.getElementById("lblRx").textContent = `${coin.rx}px`;
     document.getElementById("lblRy").textContent = `${coin.ry}px`;
 
+    if (btnSetRef) btnSetRef.innerHTML = `${y2kIcon("target", "svg-ico-sm")} Jadikan Koin #${selectedIdx + 1} Referensi`;
+    const refSel = document.getElementById("selectRefNominal");
+    if (refSel && COIN_CATALOG[coin.code]) {
+        refSel.value = coin.code;
+    }
+
     // Meta info
-    let meta = `radius: ${(coin.radius_px || ((coin.rx+coin.ry)/2)).toFixed(1)}px`;
+    let meta = `radius: ${liveRadius.toFixed(1)}px`;
     if (coin.is_gold !== undefined) meta += ` | is_gold: ${(+coin.is_gold).toFixed(2)}`;
+    if (coin.est_mm) meta += ` | ~${(+coin.est_mm).toFixed(2)}mm`;
     document.getElementById("coinMetaInfo").textContent = meta;
 
     // Thumbnail
@@ -3061,16 +3132,54 @@ function updateInspector() {
 // ===========================================================================================
 // INTERACTIONS
 // ===========================================================================================
-mainCanvas.addEventListener("click", (e) => {
-    if (cropMode) return;
+let draggingCoinIdx = -1;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+function getCanvasCoords(e) {
     const rect = mainCanvas.getBoundingClientRect();
-    const sx = mainCanvas.width / rect.width;
-    const sy = mainCanvas.height / rect.height;
-    const cx = (e.clientX - rect.left) * sx;
-    const cy = (e.clientY - rect.top) * sy;
+    if (!rect.width || !rect.height) return { cx: 0, cy: 0 };
+    const canvasAspect = mainCanvas.width / mainCanvas.height;
+    const rectAspect = rect.width / rect.height;
+    let drawW = rect.width, drawH = rect.height, offX = 0, offY = 0;
+    if (Math.abs(canvasAspect - rectAspect) > 0.02) {
+        if (rectAspect > canvasAspect) {
+            drawW = rect.height * canvasAspect;
+            offX = (rect.width - drawW) / 2;
+        } else {
+            drawH = rect.width / canvasAspect;
+            offY = (rect.height - drawH) / 2;
+        }
+    }
+    return {
+        cx: ((e.clientX - rect.left - offX) * mainCanvas.width) / drawW,
+        cy: ((e.clientY - rect.top - offY) * mainCanvas.height) / drawH
+    };
+}
+
+function findHitCoin(cx, cy) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < detectedCoins.length; i++) {
+        const c = detectedCoins[i];
+        const rCoin = (Number(c.rx) + Number(c.ry)) / 2;
+        const hitRad = Math.max(rCoin, Number(c.rx), Number(c.ry)) * 1.15;
+        const d = Math.hypot(cx - c.x, cy - c.y);
+        if (d <= hitRad && d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
+}
+
+mainCanvas.addEventListener("pointerdown", (e) => {
+    if (cropMode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const { cx, cy } = getCanvasCoords(e);
 
     if (addingManual) {
-        detectedCoins.push({ x: Math.round(cx), y: Math.round(cy), rx: 55, ry: 55, angle: 0, code: "UNCLASSIFIED", radius_px: 55, is_gold: 0 });
+        detectedCoins.push({ x: Math.round(cx), y: Math.round(cy), rx: 55, ry: 55, angle: 0, radius: 55, code: "UNCLASSIFIED", nominal: 0, value: 0, label: "Meragukan", status: "meragukan", radius_px: 55, is_gold: 0 });
         selectedIdx = detectedCoins.length - 1;
         addingManual = false;
         document.getElementById("btnAddCoin").textContent = "+ Tambah Koin Manual";
@@ -3078,34 +3187,115 @@ mainCanvas.addEventListener("click", (e) => {
         return;
     }
 
-    for (let i = detectedCoins.length - 1; i >= 0; i--) {
-        const c = detectedCoins[i];
-        if (Math.hypot(cx - c.x, cy - c.y) <= Math.max(c.rx, c.ry)) {
-            selectedIdx = i;
+    const bestIdx = findHitCoin(cx, cy);
+    if (bestIdx >= 0) {
+        if (bestIdx === selectedIdx) {
+            const c = detectedCoins[selectedIdx];
+            draggingCoinIdx = selectedIdx;
+            dragOffsetX = cx - c.x;
+            dragOffsetY = cy - c.y;
+            mainCanvas.style.cursor = "grabbing";
+            try { mainCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+        } else {
+            selectedIdx = bestIdx;
             render();
-            break;
         }
     }
 });
 
+mainCanvas.addEventListener("pointermove", (e) => {
+    if (cropMode) return;
+    const { cx, cy } = getCanvasCoords(e);
+    if (draggingCoinIdx >= 0 && draggingCoinIdx < detectedCoins.length) {
+        const c = detectedCoins[draggingCoinIdx];
+        c.x = Math.round(Math.max(0, Math.min(mainCanvas.width, cx - dragOffsetX)));
+        c.y = Math.round(Math.max(0, Math.min(mainCanvas.height, cy - dragOffsetY)));
+        mainCanvas.style.cursor = "grabbing";
+        render();
+        return;
+    }
+    const hoverIdx = findHitCoin(cx, cy);
+    if (hoverIdx >= 0) {
+        mainCanvas.style.cursor = hoverIdx === selectedIdx ? "grab" : "pointer";
+    } else {
+        mainCanvas.style.cursor = "crosshair";
+    }
+});
+
+function finishCoinDrag(e) {
+    if (draggingCoinIdx < 0) return;
+    draggingCoinIdx = -1;
+    try { mainCanvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    const { cx, cy } = getCanvasCoords(e);
+    const hoverIdx = findHitCoin(cx, cy);
+    mainCanvas.style.cursor = hoverIdx === selectedIdx ? "grab" : (hoverIdx >= 0 ? "pointer" : "crosshair");
+    updateInspector();
+}
+mainCanvas.addEventListener("pointerup", finishCoinDrag);
+mainCanvas.addEventListener("pointercancel", finishCoinDrag);
+
+document.getElementById("btnPrevCoin").addEventListener("click", () => {
+    if (!detectedCoins.length) return;
+    selectedIdx = selectedIdx <= 0 ? detectedCoins.length - 1 : selectedIdx - 1;
+    render();
+});
+document.getElementById("btnNextCoin").addEventListener("click", () => {
+    if (!detectedCoins.length) return;
+    selectedIdx = (selectedIdx + 1) % detectedCoins.length;
+    render();
+});
+
 document.getElementById("sliderRx").addEventListener("input", e => {
     if (selectedIdx >= 0 && selectedIdx < detectedCoins.length) {
-        detectedCoins[selectedIdx].rx = parseInt(e.target.value);
+        const c = detectedCoins[selectedIdx];
+        const oldR = (Number(c.rx) + Number(c.ry)) / 2;
+        c.rx = parseInt(e.target.value, 10);
+        const newR = (Number(c.rx) + Number(c.ry)) / 2;
+        c.radius = newR;
+        if (oldR > 0 && c.radius_px) {
+            c.radius_px = +(c.radius_px * (newR / oldR)).toFixed(2);
+        } else {
+            c.radius_px = newR;
+        }
         document.getElementById("lblRx").textContent = `${e.target.value}px`;
         render();
     }
 });
 document.getElementById("sliderRy").addEventListener("input", e => {
     if (selectedIdx >= 0 && selectedIdx < detectedCoins.length) {
-        detectedCoins[selectedIdx].ry = parseInt(e.target.value);
+        const c = detectedCoins[selectedIdx];
+        const oldR = (Number(c.rx) + Number(c.ry)) / 2;
+        c.ry = parseInt(e.target.value, 10);
+        const newR = (Number(c.rx) + Number(c.ry)) / 2;
+        c.radius = newR;
+        if (oldR > 0 && c.radius_px) {
+            c.radius_px = +(c.radius_px * (newR / oldR)).toFixed(2);
+        } else {
+            c.radius_px = newR;
+        }
         document.getElementById("lblRy").textContent = `${e.target.value}px`;
         render();
     }
 });
 document.getElementById("selectClass").addEventListener("change", e => {
     if (selectedIdx >= 0 && selectedIdx < detectedCoins.length) {
-        detectedCoins[selectedIdx].code = e.target.value;
+        const c = detectedCoins[selectedIdx];
+        const code = e.target.value;
+        const info = COIN_CATALOG[code];
+        c.code = code;
+        if (info) {
+            c.nominal = info.nominal;
+            c.value = info.nominal;
+            c.label = info.label;
+            c.status = "terklasifikasi";
+        } else {
+            c.nominal = 0;
+            c.value = 0;
+            c.label = "Meragukan";
+            c.status = "meragukan";
+        }
         render();
+        updateCelengan();
     }
 });
 document.getElementById("sliderSens").addEventListener("input", e => {
@@ -3125,15 +3315,8 @@ document.getElementById("btnDeleteCoin").addEventListener("click", () => {
     }
 });
 document.getElementById("btnReset").addEventListener("click", () => {
-    detectedCoins = [];
-    selectedIdx = -1;
-    pipelineImages = null;
-    lastTotalIDR = 0;
-    displayedTotalIDR = 0;
-    lastProcessMs = 0;
-    lastCalibText = "Default (Rasio Auto)";
-    updateMonitorWidget();
-    render();
+    stopCamera();
+    clearAllDetectionState({ clearImage: true });
 });
 
 // ===========================================================================================
@@ -3143,6 +3326,7 @@ document.getElementById("uploadInput").addEventListener("change", e => {
     const file = e.target.files[0];
     if (!file) return;
     stopCamera();
+    resetCalibrationState();
     currentImageFile = file;
     const reader = new FileReader();
     reader.onload = ev => {
@@ -3154,14 +3338,28 @@ document.getElementById("uploadInput").addEventListener("change", e => {
 });
 
 // ===========================================================================================
-// CAMERA
+// CAMERA + ADAPTIVE AUTO-BRIGHTNESS
 // ===========================================================================================
+let cameraBrightTimer = null;
+let cameraAutoFilter = "none";
+const camSampleCanvas = document.createElement("canvas");
+camSampleCanvas.width = 64;
+camSampleCanvas.height = 48;
+const camSampleCtx = camSampleCanvas.getContext("2d", { willReadFrequently: true });
+
 function stopCamera() {
+    if (cameraBrightTimer) {
+        clearInterval(cameraBrightTimer);
+        cameraBrightTimer = null;
+    }
+    cameraAutoFilter = "none";
+    const video = document.getElementById("webcamVideo");
+    if (video) video.style.filter = "none";
     if (cameraStream) {
         cameraStream.getTracks().forEach(t => t.stop());
         cameraStream = null;
     }
-    document.getElementById("webcamVideo").classList.add("hidden");
+    if (video) video.classList.add("hidden");
     mainCanvas.classList.remove("hidden");
     document.getElementById("btnCapture").classList.add("hidden");
     document.getElementById("cameraGuide").classList.add("hidden");
@@ -3169,8 +3367,34 @@ function stopCamera() {
 
 document.getElementById("btnCamera").addEventListener("click", async () => {
     const video = document.getElementById("webcamVideo");
+    stopCamera();
+    clearAllDetectionState({ clearImage: true });
     try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
+        try {
+            cameraStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                audio: false
+            });
+        } catch (_) {
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+            } catch (__) {
+                cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            }
+        }
+
+        const vTrack = cameraStream.getVideoTracks()[0];
+        if (vTrack && vTrack.applyConstraints) {
+            try {
+                await vTrack.applyConstraints({
+                    advanced: [{ exposureMode: "continuous", whiteBalanceMode: "continuous", focusMode: "continuous" }]
+                });
+            } catch (_) {}
+        }
+
         video.srcObject = cameraStream;
         video.classList.remove("hidden");
         mainCanvas.classList.add("hidden");
@@ -3197,7 +3421,30 @@ document.getElementById("btnCamera").addEventListener("click", async () => {
             gctx.font = "bold 13px Tahoma, Verdana, sans-serif";
             gctx.textAlign = "center";
             gctx.fillText("Arahkan tegak lurus & pisahkan koin menumpuk", gc.width / 2, gc.height - 30);
-        });
+        }, { once: true });
+
+        // Adaptive Auto-Brightness setiap ~600ms (meredam gelap & kemerahan)
+        cameraBrightTimer = setInterval(() => {
+            if (!cameraStream || video.readyState < 2 || !video.videoWidth) return;
+            try {
+                camSampleCtx.drawImage(video, 0, 0, 64, 48);
+                const data = camSampleCtx.getImageData(0, 0, 64, 48).data;
+                let sumLuma = 0;
+                const nPix = data.length / 4;
+                for (let i = 0; i < data.length; i += 4) {
+                    sumLuma += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                }
+                const avgLuma = sumLuma / nPix;
+                if (avgLuma < 115) {
+                    const b = Math.min(2.10, Math.max(1.25, 1.25 + ((115 - avgLuma) / 85) * 0.85));
+                    cameraAutoFilter = `brightness(${b.toFixed(2)}) contrast(1.12) saturate(0.85)`;
+                    video.style.filter = cameraAutoFilter;
+                } else if (avgLuma >= 125) {
+                    cameraAutoFilter = "brightness(1) contrast(1)";
+                    video.style.filter = cameraAutoFilter;
+                }
+            } catch (_) {}
+        }, 600);
     } catch (err) {
         alert("Kamera tidak dapat diakses.");
     }
@@ -3206,13 +3453,17 @@ document.getElementById("btnCamera").addEventListener("click", async () => {
 document.getElementById("btnCapture").addEventListener("click", () => {
     const video = document.getElementById("webcamVideo");
     if (!video.videoWidth) return;
+    const activeFilter = cameraAutoFilter || "none";
     const tmp = document.createElement("canvas");
     tmp.width = video.videoWidth;
     tmp.height = video.videoHeight;
-    tmp.getContext("2d").drawImage(video, 0, 0);
+    const tCtx = tmp.getContext("2d");
+    tCtx.filter = activeFilter;
+    tCtx.drawImage(video, 0, 0);
+    tCtx.filter = "none";
     stopCamera();
     const img = new Image();
-    img.onload = () => { currentImage = img; currentImageFile = null; runDetection(); };
+    img.onload = () => { resetCalibrationState(); currentImage = img; currentImageFile = null; runDetection(); };
     img.src = tmp.toDataURL("image/jpeg", 0.95);
 });
 
@@ -3276,6 +3527,7 @@ cropCanvas.addEventListener("mouseup", () => {
     tmp.getContext("2d").drawImage(currentImage, cropRect.x * sx, cropRect.y * sy, tmp.width, tmp.height, 0, 0, tmp.width, tmp.height);
     const img = new Image();
     img.onload = () => {
+        resetCalibrationState();
         currentImage = img;
         currentImageFile = null;
         // Convert to blob for backend
@@ -3297,35 +3549,61 @@ document.getElementById("btnSetRef").addEventListener("click", () => {
     if (!refInfo) return;
 
     const refCoin = detectedCoins[selectedIdx];
-    const refRadiusPx = refCoin.radius_px || ((refCoin.rx + refCoin.ry) / 2);
-    const pxPerMm = refRadiusPx / (refInfo.diameter_mm / 2);
+    const refCanvasR = (Number(refCoin.rx) + Number(refCoin.ry)) / 2;
+    const pxPerMm = (refCanvasR * 2) / refInfo.diameter_mm;
+    manualPxPerMm = pxPerMm;
 
-    // Re-classify all coins
+    const srcW = (currentImage && (currentImage.naturalWidth || currentImage.videoWidth)) || mainCanvas.width;
+    const origScaleW = srcW / Math.max(1, mainCanvas.width);
+    const refOrigR = refCoin.radius_px || (refCanvasR * origScaleW);
+    manualPxPerMmBackend = (refOrigR * 2) / refInfo.diameter_mm;
+
+    // Re-classify all coins using exact BI bounds
     detectedCoins.forEach(coin => {
-        const r = coin.radius_px || ((coin.rx + coin.ry) / 2);
-        const diam_mm = (r / pxPerMm) * 2;
-        const ig = coin.is_gold || 0;
+        const canvasR = (Number(coin.rx) + Number(coin.ry)) / 2;
+        coin.radius = canvasR;
+        const estMm = (canvasR * 2) / pxPerMm;
+        coin.est_mm = +estMm.toFixed(2);
+        const ig = Number(coin.is_gold || 0);
 
-        // Gold detection → Rp 500 Kuningan
-        if (ig >= 0.35) { coin.code = "IDR_500_KUNING"; return; }
-
-        // Match by closest diameter
-        let bestCode = "UNCLASSIFIED", bestDiff = 999;
-        const silverCodes = ["IDR_100", "IDR_200", "IDR_500_PERAK", "IDR_1000"];
-        silverCodes.forEach(code => {
-            const diff = Math.abs(diam_mm - COIN_CATALOG[code].diameter_mm);
-            if (diff < bestDiff) { bestDiff = diff; bestCode = code; }
-        });
-        if (bestDiff <= 3.0) {
-            coin.code = bestCode;
+        let newCode = "UNCLASSIFIED";
+        if (ig >= 0.48 && estMm >= 20.5 && estMm <= 30.5) {
+            newCode = "IDR_500_KUNING";
+        } else if (estMm < 21.0 || estMm > 29.5) {
+            newCode = "UNCLASSIFIED";
+        } else if (coin.is_garuda) {
+            if (estMm < 24.00) newCode = "IDR_100";
+            else if (estMm < 26.00) newCode = "IDR_200";
+            else newCode = "IDR_500_PERAK";
         } else {
-            coin.code = "UNCLASSIFIED";
+            if (estMm >= 26.00) newCode = "IDR_500_PERAK";
+            else if (estMm > 24.68) newCode = "IDR_200";
+            else if (estMm >= 24.48) {
+                const nik = Number(coin.nikel_score || 0);
+                newCode = (nik >= 0.48 || estMm < 24.58) ? "IDR_1000" : "IDR_200";
+            } else if (estMm >= 23.58) newCode = "IDR_1000";
+            else newCode = "IDR_100";
+        }
+
+        coin.code = newCode;
+        const info = COIN_CATALOG[newCode];
+        if (info) {
+            coin.nominal = info.nominal;
+            coin.value = info.nominal;
+            coin.label = info.label;
+            coin.status = "terklasifikasi";
+        } else {
+            coin.nominal = 0;
+            coin.value = 0;
+            coin.label = "Meragukan";
+            coin.status = "meragukan";
         }
     });
 
     lastCalibText = `Terkalibrasi (${pxPerMm.toFixed(2)} px/mm)`;
     updateMonitorWidget();
     render();
+    updateCelengan();
     alert(`Kalibrasi selesai!\nReferensi: ${refInfo.label} (${refInfo.diameter_mm}mm)\nRasio: ${pxPerMm.toFixed(2)} px/mm\nSemua koin telah diklasifikasi ulang.`);
 });
 

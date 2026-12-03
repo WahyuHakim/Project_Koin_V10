@@ -20,13 +20,15 @@ Pecahan Koin Rupiah yang dikenali:
   - Rp 100   (aluminium/perak, diameter 23.0 mm)
   - Rp 200   (aluminium/perak, diameter 25.0 mm)
   - Rp 500 Perak  (aluminium/perak, diameter 27.0 mm)
-  - Rp 500 Kuningan (kuning emas, diameter 24.0 mm)
-  - Rp 1000  (nikel/perak tebal, diameter 24.1 mm)
+  - Rp 500 Kuningan (kuning emas, diameter 27.0 mm)
+  - Rp 1000  (nikel/baja angklung, diameter 24.15 mm)
 
 Endpoint:
   /            -> halaman HTML frontend
   /api/detect  -> deteksi koin (POST)
   /api/health  -> status server (GET)
+  /health      -> alias cepat status server (GET)
+  /status      -> alias cepat status server (GET)
 """
 
 import os
@@ -42,36 +44,44 @@ from collections import Counter
 
 try:
     from flask import Flask, request, jsonify, send_from_directory, make_response
-    from flask_cors import CORS
+    try:
+        from flask_cors import CORS
+    except ImportError:
+        CORS = None
     FLASK_AVAILABLE = True
 except ImportError:
+    CORS = None
     FLASK_AVAILABLE = False
 
-# Cek ketersediaan rembg (opsional)
+# Cek ketersediaan rembg (opsional) dengan cache sesi global
 try:
-    from rembg import remove as rembg_remove
+    from rembg import remove as rembg_remove, new_session as rembg_new_session
     REMBG_AVAILABLE = True
 except ImportError:
     rembg_remove = None
+    rembg_new_session = None
     REMBG_AVAILABLE = False
+
+_REMBG_SESSION = None
+_REMBG_SESSION_INIT = False
 
 
 # ========================================================================================
 # KATALOG KOIN RUPIAH INDONESIA
 # ========================================================================================
 KATALOG_KOIN = {
-    "IDR_100":        {"nominal": 100,  "simbol": "Rp ", "diameter_mm": 23.0, "warna": "perak",    "label": "Rp 100"},
-    "IDR_200":        {"nominal": 200,  "simbol": "Rp ", "diameter_mm": 25.0, "warna": "perak",    "label": "Rp 200"},
-    "IDR_500_PERAK":  {"nominal": 500,  "simbol": "Rp ", "diameter_mm": 27.0, "warna": "perak",    "label": "Rp 500"},
-    "IDR_500_KUNING": {"nominal": 500,  "simbol": "Rp ", "diameter_mm": 24.0, "warna": "kuningan", "label": "Rp 500 (Kuningan)"},
-    "IDR_1000":       {"nominal": 1000, "simbol": "Rp ", "diameter_mm": 24.1, "warna": "perak",    "label": "Rp 1000"},
+    "IDR_100":        {"nominal": 100,  "simbol": "Rp ", "diameter_mm": 23.0,  "warna": "perak",    "label": "Rp 100"},
+    "IDR_200":        {"nominal": 200,  "simbol": "Rp ", "diameter_mm": 25.0,  "warna": "perak",    "label": "Rp 200"},
+    "IDR_500_PERAK":  {"nominal": 500,  "simbol": "Rp ", "diameter_mm": 27.0,  "warna": "perak",    "label": "Rp 500"},
+    "IDR_500_KUNING": {"nominal": 500,  "simbol": "Rp ", "diameter_mm": 27.0,  "warna": "kuningan", "label": "Rp 500 (Kuningan)"},
+    "IDR_1000":       {"nominal": 1000, "simbol": "Rp ", "diameter_mm": 24.15, "warna": "perak",    "label": "Rp 1000"},
 }
 
 
 # ========================================================================================
 # KONSTANTA PROSES OPENCV
 # ========================================================================================
-PANJANG_PROSES = 720                                       # sisi terpanjang gambar saat diproses
+PANJANG_PROSES = 900                                       # sisi terpanjang gambar saat diproses
 BOBOT_LAB = np.array([0.85, 1.0, 1.0], dtype=np.float32)  # bobot jarak (L, a, b)
 RADIUS_LATAR = 24.0                                        # radius klaster warna alas (satuan Lab)
 
@@ -209,7 +219,7 @@ def _laporan_kosong(engine):
 
 
 # ========================================================================================
-# PREPROCESSING: PNG TRANSPARAN & REMBG & CLAHE
+# PREPROCESSING: PNG TRANSPARAN, REMBG + FALLBACK GRABCUT OPENCV, CLAHE & BILATERAL
 # ========================================================================================
 def _handle_alpha_channel(img_raw):
     """Jika gambar punya alpha channel, timpa area transparan jadi hitam pekat."""
@@ -224,40 +234,184 @@ def _handle_alpha_channel(img_raw):
     return img_raw
 
 
-def _apply_rembg(img_bgr):
-    """Gunakan rembg untuk mengganti latar jadi hitam pekat. Return (result, success)."""
-    if not REMBG_AVAILABLE or rembg_remove is None:
-        return img_bgr, False
+def _get_rembg_session():
+    """Cache global sesi rembg ('u2netp' ringan) agar model tidak di-load ulang tiap deteksi."""
+    global _REMBG_SESSION, _REMBG_SESSION_INIT
+    if _REMBG_SESSION_INIT:
+        return _REMBG_SESSION
+    _REMBG_SESSION_INIT = True
+    if not REMBG_AVAILABLE or rembg_new_session is None:
+        return None
     try:
-        # rembg bekerja dengan PIL/bytes, kita konversi BGR -> PNG bytes -> rembg -> decode
-        ok, buf = cv2.imencode(".png", img_bgr)
-        if not ok:
-            return img_bgr, False
-        result_bytes = rembg_remove(buf.tobytes())
-        np_arr = np.frombuffer(result_bytes, np.uint8)
-        result_rgba = cv2.imdecode(np_arr, cv2.IMREAD_UNCHANGED)
-        if result_rgba is None:
-            return img_bgr, False
-        # Konversi RGBA -> BGR dengan latar hitam
-        return _handle_alpha_channel(result_rgba), True
+        _REMBG_SESSION = rembg_new_session("u2netp")
     except Exception:
-        return img_bgr, False
+        try:
+            _REMBG_SESSION = rembg_new_session()
+        except Exception:
+            _REMBG_SESSION = None
+    return _REMBG_SESSION
 
 
-def _apply_clahe(img_bgr):
+def _refine_bg_alpha_mask(mask_u8):
+    """
+    Haluskan alpha mask (7x7 close + hole filling penuh + 5x5 dilate) HANYA untuk menjaga
+    piksel koin saat membersihkan latar luar jadi putih, bukan untuk mengukur jari-jari koin.
+    """
+    m = cv2.morphologyEx(mask_u8, cv2.MORPH_CLOSE, _kernel_elips(7))
+    padded = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    inv = cv2.bitwise_not(padded)
+    _, label, _, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    luar = int(label[0, 0])
+    filled = m.copy()
+    filled[label[1:-1, 1:-1] != luar] = 255
+    return cv2.dilate(filled, _kernel_elips(5))
+
+
+def _remove_bg_opencv_fallback(img_bgr):
+    """
+    Hapus latar belakang cepat murni OpenCV (< 1.5 detik):
+    downscale maks 400px -> estimasi warna latar Lab + GrabCut cepat (2 iter) + close/floodfill
+    -> latar luar dibersihkan menjadi putih bersih (255, 255, 255). Return (out_bgr, True, mask_full).
+    """
+    try:
+        h, w = img_bgr.shape[:2]
+        proxy_max = 400.0
+        sc = min(proxy_max / float(max(h, w)), 1.0)
+        pw, ph = max(32, int(round(w * sc))), max(32, int(round(h * sc)))
+        small = cv2.resize(img_bgr, (pw, ph), interpolation=cv2.INTER_AREA)
+
+        lab_small = konversi_lab_cie(small)
+        model = estimasi_model_latar(lab_small)
+        fg_rough, _ = buat_mask_foreground(lab_small, model, 58)
+        fg_rough = bersihkan_mask(fg_rough)
+
+        # Inisialisasi mask GrabCut berbasis alas Lab + strip tepi luar
+        gc_mask = np.full((ph, pw), cv2.GC_PR_BGD, dtype=np.uint8)
+        pad = max(2, int(min(pw, ph) * 0.02))
+        gc_mask[:pad, :] = cv2.GC_BGD
+        gc_mask[ph - pad:, :] = cv2.GC_BGD
+        gc_mask[:, :pad] = cv2.GC_BGD
+        gc_mask[:, pw - pad:] = cv2.GC_BGD
+
+        gc_mask[fg_rough > 0] = cv2.GC_PR_FGD
+        sure_fg = cv2.erode(fg_rough, _kernel_elips(_ganjil(min(pw, ph) * 0.03)))
+        gc_mask[sure_fg > 0] = cv2.GC_FGD
+
+        bgd_model = np.zeros((1, 65), np.float64)
+        fgd_model = np.zeros((1, 65), np.float64)
+
+        if np.any(gc_mask == cv2.GC_FGD) or np.any(gc_mask == cv2.GC_PR_FGD):
+            cv2.grabCut(small, gc_mask, None, bgd_model, fgd_model, 2, cv2.GC_INIT_WITH_MASK)
+            mask_small = np.where((gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+        else:
+            mask_small = fg_rough
+
+        mask_small = cv2.bitwise_or(mask_small, sure_fg)
+        mask_small = _refine_bg_alpha_mask(mask_small)
+        mask_full = cv2.resize(mask_small, (w, h), interpolation=cv2.INTER_LINEAR)
+        alpha = cv2.GaussianBlur(mask_full.astype(np.float32) / 255.0, (5, 5), 0)
+        out = np.clip(
+            img_bgr.astype(np.float32) * alpha[:, :, None] + 255.0 * (1.0 - alpha[:, :, None]),
+            0.0, 255.0
+        ).astype(np.uint8)
+        mask_bin = (mask_full > 127).astype(np.uint8) * 255
+        return out, True, mask_bin
+    except Exception:
+        full_ones = np.full(img_bgr.shape[:2], 255, dtype=np.uint8)
+        return img_bgr, False, full_ones
+
+
+def _apply_rembg(img_bgr):
+    """
+    Jalur utama Hapus Background cepat (< 1.5 detik) berbasis OpenCV murni tanpa bottleneck rembg berat.
+    Mengembalikan (cleaned_bgr, success, fg_mask_u8).
+    """
+    return _remove_bg_opencv_fallback(img_bgr)
+
+
+def _apply_clahe(img_bgr, clip_limit=2.2):
     """Terapkan CLAHE pada channel L (CIE Lab) untuk meredam kilau logam (anti-glare)."""
     lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
     l_ch, a_ch, b_ch = cv2.split(lab)
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(8, 8))
     l_eq = clahe.apply(l_ch)
     lab_eq = cv2.merge([l_eq, a_ch, b_ch])
     return cv2.cvtColor(lab_eq, cv2.COLOR_LAB2BGR)
 
 
+def auto_enhance_low_light(img_bgr):
+    """
+    AUTO LOW-LIGHT & WHITE BALANCE CORRECTION:
+    Aktif otomatis hanya jika foto tergolong gelap (mean_L Lab < 105):
+      a) Gray-World White Balance ringan (terutama bila channel merah dominan > 1.18x G/B).
+      b) Adaptive Gamma Correction menuju target kecerahan ~135 (gamma 0.42..0.85).
+      c) CLAHE halus pada channel L (clipLimit=2.0) agar ukiran tetap tajam.
+    Foto terang normal (mean_L >= 105) dilewati 100% alami.
+    """
+    if img_bgr is None or img_bgr.size == 0:
+        return img_bgr, False
+    lab_init = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
+    mean_L = float(np.mean(lab_init[:, :, 0]))
+    if mean_L >= 105.0:
+        return img_bgr, False
+
+    out = img_bgr.astype(np.float32)
+    mean_b = float(np.mean(out[:, :, 0]))
+    mean_g = float(np.mean(out[:, :, 1]))
+    mean_r = float(np.mean(out[:, :, 2]))
+
+    # a) Gray-World White Balance ringan bila merah terlalu dominan / pencahayaan hangat gelap
+    if mean_r > max(mean_g, 1.0) * 1.18 or mean_r > max(mean_b, 1.0) * 1.18:
+        gray_avg = (mean_b + mean_g + mean_r) / 3.0
+        g_b = float(np.clip(gray_avg / max(mean_b, 1.0), 0.72, 1.38))
+        g_g = float(np.clip(gray_avg / max(mean_g, 1.0), 0.72, 1.38))
+        g_r = float(np.clip(gray_avg / max(mean_r, 1.0), 0.72, 1.38))
+        out[:, :, 0] *= g_b
+        out[:, :, 1] *= g_g
+        out[:, :, 2] *= g_r
+    out_u8 = np.clip(out, 0.0, 255.0).astype(np.uint8)
+
+    # b) Adaptive Gamma Correction menuju kecerahan target ~135 (gamma dibatasi 0.42..0.85)
+    mean_L_cur = max(12.0, float(np.mean(cv2.cvtColor(out_u8, cv2.COLOR_BGR2LAB)[:, :, 0])))
+    if mean_L_cur < 135.0:
+        raw_gamma = math.log(135.0 / 255.0) / math.log(mean_L_cur / 255.0)
+        gamma = float(np.clip(raw_gamma, 0.42, 0.85))
+        lut = np.array([((i / 255.0) ** gamma) * 255.0 for i in range(256)], dtype=np.uint8)
+        out_u8 = cv2.LUT(out_u8, lut)
+
+    # c) CLAHE halus pada channel L (clipLimit=2.0)
+    out_u8 = _apply_clahe(out_u8, clip_limit=2.0)
+    return out_u8, True
+
+
+def _extract_edge_gray(img_bgr, use_clahe=False):
+    """
+    Siapkan citra grayscale ter-filter untuk deteksi tepi:
+    Lab -> L-channel -> CLAHE (penuh atau ringan untuk menjaga ketajaman tepi koin perak)
+    -> BilateralFilter(d=9, sigmaColor=75, sigmaSpace=75).
+    """
+    lab_u8 = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
+    l_ch = lab_u8[:, :, 0]
+    clip = 2.4 if use_clahe else 1.6
+    clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8))
+    l_eq = clahe.apply(l_ch)
+    gray_bilat = cv2.bilateralFilter(l_eq, d=9, sigmaColor=75, sigmaSpace=75)
+    return gray_bilat, l_ch
+
+
+def _auto_canny_edges(gray_bilat):
+    """Peta tepi Canny otomatis berbasis median yang tahan latar sangat terang/gelap."""
+    med = float(np.median(gray_bilat))
+    v_norm = float(np.clip(med, 55.0, 145.0))
+    c_lo = int(np.clip(round(0.42 * v_norm), 22, 58))
+    c_hi = int(np.clip(round(1.02 * v_norm), max(c_lo * 2 + 8, 68), 145))
+    return cv2.Canny(gray_bilat, c_lo, c_hi), c_hi
+
+
 # ========================================================================================
-# UTILITAS X-RAY: Encode gambar pipeline ke base64 JPEG (maks lebar 480px)
+# UTILITAS X-RAY: Encode gambar pipeline ke base64 JPEG (maks lebar 600px)
 # ========================================================================================
-def _encode_pipeline_image(img, max_width=480):
+def _encode_pipeline_image(img, max_width=600):
     """Encode gambar (grayscale atau BGR) ke base64 JPEG string yang ringan."""
     if img is None:
         return None
@@ -267,10 +421,9 @@ def _encode_pipeline_image(img, max_width=480):
         new_w = max_width
         new_h = max(1, int(round(h * scale)))
         img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    # Pastikan 3-channel untuk encode
     if img.ndim == 2:
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 74])
     if not ok:
         return None
     return base64.b64encode(buf).decode("ascii")
@@ -430,7 +583,16 @@ def buat_mask_foreground(lab, model, sensitivitas):
     faktor = 1.20 - 0.004 * float(sensitivitas)  # sensitivitas tinggi -> ambang lebih rendah
     thr = float(np.clip(thr * faktor, thr_noise * 0.9, 60.0))
 
-    fg = (diff > thr).astype(np.uint8) * 255
+    fg_otsu = (diff > thr).astype(np.uint8) * 255
+
+    # Tambahan dukungan adaptive threshold lokal pada jarak Lab agar koin perak di alas terang tetap tertangkap
+    h, w = diff.shape[:2]
+    blk = _ganjil(min(h, w) * 0.14, minimum=15)
+    fg_adap = cv2.adaptiveThreshold(d8, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, blk, -4)
+    gate_noise = (diff > max(7.5, 0.95 * model["noise"])).astype(np.uint8) * 255
+    fg_local = cv2.bitwise_and(fg_adap, gate_noise)
+
+    fg = cv2.bitwise_or(fg_otsu, fg_local)
     return fg, thr
 
 
@@ -571,18 +733,187 @@ def segmentasi_watershed(citra_bgr, solid, puncak):
 
 
 # ========================================================================================
-# 5. ELIPS PER KOIN
+# 5. EKSTRAKSI FITUR ROI 70% & VERIFIKASI TEPI LINGKARAN (ANTI-KOIN HANTU)
 # ========================================================================================
-def _celah_sudut_maks(pts, cx, cy):
-    ang = np.sort(np.arctan2(pts[:, 1] - cy, pts[:, 0] - cx))
-    celah = np.diff(np.concatenate([ang, [ang[0] + 2.0 * math.pi]]))
-    return float(celah.max())
-
-
-def analisis_wilayah(penanda, solid, hsv, lab_cie, puncak_i, label_id, bg_id):
+def _ekstrak_fitur_roi(cx, cy, rx, ry, angle, lab_u8, hsv, lap_map, proc_w, proc_h):
     """
-    Ambil wilayah satu koin hasil watershed, lalu fit elips pada busur luarnya.
-    Juga hitung fitur warna: rata-rata saturasi/hue (HSV) dan skor is_gold (Lab).
+    TAHAP A: Ekstrak fitur warna & tekstur emboss hanya dari ROI 70% radius dalam
+    agar bebas bayangan tepi. Menghasilkan median Lab (uint8 & L CIE), median HSV (H, S, V),
+    std_L, lap_var, is_gold_flag, skor is_gold, serta skor nikel.
+    """
+    r_pad = int(math.ceil(max(rx, ry) * 0.85)) + 3
+    x0 = max(0, int(round(cx)) - r_pad)
+    x1 = min(proc_w, int(round(cx)) + r_pad + 1)
+    y0 = max(0, int(round(cy)) - r_pad)
+    y1 = min(proc_h, int(round(cy)) + r_pad + 1)
+    if x1 <= x0 + 2 or y1 <= y0 + 2:
+        return None
+
+    mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    ax_x = max(3, int(round(rx * 0.70)))
+    ax_y = max(3, int(round(ry * 0.70)))
+    cv2.ellipse(
+        mask,
+        (int(round(cx - x0)), int(round(cy - y0))),
+        (ax_x, ax_y),
+        math.degrees(angle), 0, 360, 255, -1
+    )
+    mask_bool = mask > 0
+    if int(np.count_nonzero(mask_bool)) < 16:
+        return None
+
+    pix_lab = lab_u8[y0:y1, x0:x1][mask_bool]
+    pix_hsv = hsv[y0:y1, x0:x1][mask_bool]
+    pix_lap = lap_map[y0:y1, x0:x1][mask_bool]
+
+    med_L_u8 = float(np.median(pix_lab[:, 0]))
+    med_a_u8 = float(np.median(pix_lab[:, 1]))
+    med_b_u8 = float(np.median(pix_lab[:, 2]))
+    std_L = float(np.std(pix_lab[:, 0]))
+    med_L_cie = med_L_u8 * (100.0 / 255.0)
+
+    med_H = float(np.median(pix_hsv[:, 0]))
+    med_S = float(np.median(pix_hsv[:, 1]))
+    med_V = float(np.median(pix_hsv[:, 2]))
+    lap_var = float(np.var(pix_lap)) if pix_lap.size > 0 else 0.0
+
+    # Kriteria warna kuning/emas Rp 500 Kuningan (median b_lab >= 139, S >= 42, H 12..38)
+    is_gold_flag = (med_b_u8 >= 139.0) and (med_S >= 42.0) and (12.0 <= med_H <= 38.0)
+    if is_gold_flag:
+        gold_boost = ((med_b_u8 - 139.0) / 30.0) * 0.25 + ((med_S - 42.0) / 80.0) * 0.20
+        is_gold_score = float(np.clip(0.55 + gold_boost, 0.55, 1.0))
+    else:
+        sub_b = max(0.0, (med_b_u8 - 128.0) / 14.0) * 0.16
+        sub_s = max(0.0, (med_S - 22.0) / 35.0) * 0.14
+        is_gold_score = float(np.clip(sub_b + sub_s, 0.0, 0.32))
+
+    # Kriteria logam baja-nikel Rp 1000 (lebih gelap/sedang + kontras relief tinggi + saturasi rendah)
+    if not is_gold_flag:
+        dark_comp = float(np.clip((168.0 - med_L_u8) / 48.0, 0.0, 1.0))
+        std_comp = float(np.clip((std_L - 12.0) / 22.0, 0.0, 1.0))
+        lap_comp = float(np.clip(lap_var / 650.0, 0.0, 1.0))
+        relief_comp = 0.55 * std_comp + 0.45 * lap_comp
+        chroma_pen = 0.15 if med_S > 38.0 else 0.0
+        nikel_score = float(np.clip(0.46 * dark_comp + 0.54 * relief_comp - chroma_pen, 0.0, 1.0))
+    else:
+        nikel_score = 0.0
+
+    return {
+        "sat": med_S,
+        "hue": med_H,
+        "val": med_V,
+        "lab_L": med_L_cie,
+        "lab_L_u8": med_L_u8,
+        "lab_a": med_a_u8 - 128.0,
+        "lab_b": med_b_u8 - 128.0,
+        "lab_a_u8": med_a_u8,
+        "lab_b_u8": med_b_u8,
+        "std_L": std_L,
+        "lap_var": lap_var,
+        "is_gold": round(is_gold_score, 3),
+        "is_gold_flag": bool(is_gold_flag),
+        "nikel_score": round(nikel_score, 3),
+    }
+
+
+def _verifikasi_cincin_tepi(cx, cy, rx, ry, angle, circularity, edges_band, solid, proc_w, proc_h, edge_thr):
+    """
+    Edge-Ring Verification (36 titik keliling, toleransi +-3px) + filter ukuran, kebulatan, dan tepi bingkai.
+    Return (edge_score, fg_ratio, ok).
+    """
+    min_dim = float(min(proc_w, proc_h))
+    r_avg = float((rx + ry) / 2.0)
+    aspect = float(min(rx, ry) / max(rx, ry, 1e-6))
+
+    # 1. Filter Kebulatan Ketat & Ukuran Wajar
+    if aspect < 0.80 or circularity < 0.72:
+        return 0.0, 0.0, False
+    if r_avg < max(18.0, 0.025 * min_dim) or r_avg > 0.45 * min_dim:
+        return 0.0, 0.0, False
+
+    # 2. Sampling 36 titik sepanjang keliling elips kandidat
+    thetas = np.linspace(0.0, 2.0 * math.pi, 36, endpoint=False)
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    lx = rx * np.cos(thetas)
+    ly = ry * np.sin(thetas)
+    px = np.round(cx + lx * cos_a - ly * sin_a).astype(np.int32)
+    py = np.round(cy + lx * sin_a + ly * cos_a).astype(np.int32)
+
+    valid = (px >= 0) & (px < proc_w) & (py >= 0) & (py < proc_h)
+    out_frac = 1.0 - (float(np.count_nonzero(valid)) / 36.0)
+
+    # 3. Filter Tepi Bingkai Foto (buang objek terpotong parah di tepi)
+    if out_frac > 0.25:
+        return 0.0, 0.0, False
+    near_edge = (cx < r_avg * 0.72) or (cy < r_avg * 0.72) or (cx > proc_w - r_avg * 0.72) or (cy > proc_h - r_avg * 0.72)
+    if near_edge and (out_frac > 0.06 or circularity < 0.82):
+        return 0.0, 0.0, False
+
+    edge_hits = int(np.count_nonzero(edges_band[py[valid], px[valid]]))
+    edge_score = float(edge_hits) / 36.0
+    if edge_score < edge_thr:
+        return edge_score, 0.0, False
+
+    # Hitung fraksi mask foreground dalam area dalam (mencegah lingkaran hantu di ruang kosong polos)
+    ix = np.clip(np.round(cx + 0.55 * (lx * cos_a - ly * sin_a)).astype(np.int32), 0, proc_w - 1)
+    iy = np.clip(np.round(cy + 0.55 * (lx * sin_a + ly * cos_a)).astype(np.int32), 0, proc_h - 1)
+    fg_hits = int(np.count_nonzero(solid[iy, ix]))
+    fg_ratio = float(fg_hits) / 36.0
+    return edge_score, fg_ratio, True
+
+
+_RING_THETAS = np.linspace(0.0, 2.0 * math.pi, 36, endpoint=False)
+_RING_COS = np.cos(_RING_THETAS)
+_RING_SIN = np.sin(_RING_THETAS)
+
+_REFIT_OFFS = np.arange(-10, 11, 2, dtype=np.float32)  # -10..+10 px step 2 (11x11=121)
+_REFIT_MULTS = np.array([0.92, 0.94, 0.96, 0.98, 1.00, 1.02, 1.04, 1.06, 1.08], dtype=np.float32)  # +-8%
+_DX_G, _DY_G, _MULT_G = np.meshgrid(_REFIT_OFFS, _REFIT_OFFS, _REFIT_MULTS, indexing="ij")
+_DX_FLAT = _DX_G.ravel()[:, None]
+_DY_FLAT = _DY_G.ravel()[:, None]
+_MULT_FLAT = _MULT_G.ravel()[:, None]
+_ANCHOR_PEN = (
+    1.0
+    - 0.004 * (np.hypot(_DX_G.ravel(), _DY_G.ravel()) / 10.0)
+    - 0.015 * np.abs(_MULT_G.ravel() - 1.0)
+).astype(np.float32)
+_COS_ROW = _RING_COS.astype(np.float32)[None, :]
+_SIN_ROW = _RING_SIN.astype(np.float32)[None, :]
+
+
+def _refit_radial_rim(cx0, cy0, r0, gx, gy, proc_w, proc_h):
+    """
+    2D Center + Radial Gradient Alignment Refitting (-10..+10 px step 2px, +-8% radius):
+    Mengunci lingkaran tepat di pusat bingkai bulat logam koin berdasarkan penyelarasan
+    gradien radial |gx*cos(theta) + gy*sin(theta)| pada 36 titik keliling, sehingga otomatis
+    mengabaikan bayangan lurus atau pinggiran koin tetangga yang menempel.
+    """
+    r_arr = np.float32(r0) * _MULT_FLAT
+    cx_arr = np.float32(cx0) + _DX_FLAT
+    cy_arr = np.float32(cy0) + _DY_FLAT
+    px = np.rint(cx_arr + r_arr * _COS_ROW).astype(np.int32)
+    py = np.rint(cy_arr + r_arr * _SIN_ROW).astype(np.int32)
+
+    valid = (px >= 0) & (px < proc_w) & (py >= 0) & (py < proc_h) & (r_arr >= 14.0)
+    px_c = np.clip(px, 0, proc_w - 1)
+    py_c = np.clip(py, 0, proc_h - 1)
+    gx_s = gx[py_c, px_c]
+    gy_s = gy[py_c, px_c]
+
+    radial = np.abs(gx_s * _COS_ROW + gy_s * _SIN_ROW) * valid
+    valid_cnt = np.count_nonzero(valid, axis=1)
+    scores = (np.sum(radial, axis=1) / 36.0) * _ANCHOR_PEN
+    scores = np.where(valid_cnt >= 27, scores, -1.0)
+    best_i = int(np.argmax(scores))
+    if scores[best_i] <= 0.0:
+        return float(cx0), float(cy0), float(r0)
+    return float(cx_arr[best_i, 0]), float(cy_arr[best_i, 0]), float(r_arr[best_i, 0])
+
+
+def analisis_wilayah(penanda, solid, lab_u8, hsv, lap_map, edges_band, gx, gy, puncak_i, label_id, bg_id, edge_thr):
+    """
+    Jalur A (Watershed + Contour Circularity >= 0.72 + Radial Gradient Rim Refit
+    pada citra grayscale asli agar anti-terpotong silau dan anti-bergeser).
     """
     px, py, pr = puncak_i
     h, w = solid.shape[:2]
@@ -601,260 +932,400 @@ def analisis_wilayah(penanda, solid, hsv, lab_cie, puncak_i, label_id, bg_id):
         return None
     cnt = max(kontur, key=cv2.contourArea)
     luas = float(cv2.contourArea(cnt))
-    if luas < 30.0 or len(cnt) < 8:
+    perim = float(cv2.arcLength(cnt, True))
+    if luas < 80.0 or len(cnt) < 10 or perim <= 1e-6:
         return None
 
+    circularity = float((4.0 * math.pi * luas) / (perim * perim))
     hull = cv2.convexHull(cnt)
     soliditas = luas / max(float(cv2.contourArea(hull)), 1.0)
-    m = cv2.moments(cnt)
-    if m["m00"] <= 1e-6:
-        return None
-    mx = m["m10"] / m["m00"]
-    my = m["m01"] / m["m00"]
-
-    pts = hull.reshape(-1, 2).astype(np.float32)
-    lain = ((sub > 0) & (sub != label_id) & (sub != bg_id)).astype(np.uint8)
-    lain = cv2.dilate(lain, np.ones((7, 7), dtype=np.uint8))
-    ix = np.clip(pts[:, 0].astype(np.int32), 0, sub.shape[1] - 1)
-    iy = np.clip(pts[:, 1].astype(np.int32), 0, sub.shape[0] - 1)
-    terpotong = lain[iy, ix] > 0
-    gx_abs = ix + x0
-    gy_abs = iy + y0
-    terpotong |= (gx_abs <= 1) | (gy_abs <= 1) | (gx_abs >= w - 2) | (gy_abs >= h - 2)
-
-    bebas = pts[~terpotong]
-    titik_fit = pts
-    if len(bebas) >= 8 and _celah_sudut_maks(bebas, mx, my) <= math.radians(130.0):
-        titik_fit = bebas
-
-    elips = None
-    if len(titik_fit) >= 6:
-        try:
-            (ex, ey), (a1, a2), sd = cv2.fitEllipse(titik_fit.reshape(-1, 1, 2).astype(np.float32))
-            kand = _param_elips(ex, ey, a1, a2, sd)
-            r_ekuiv = math.sqrt(luas / math.pi)
-            r_fit = math.sqrt(max(kand[2] * kand[3], 1e-6))
-            if 0.65 * r_ekuiv <= r_fit <= 1.45 * r_ekuiv and kand[3] / max(kand[2], 1e-6) >= 0.25:
-                elips = kand
-        except cv2.error:
-            elips = None
-    if elips is None:
-        elips = _elips_dari_momen(m)
-    if elips is None:
+    if circularity < 0.72 or soliditas < 0.75:
         return None
 
-    ex, ey, rx, ry, sudut = elips
+    (mcx, mcy), mr = cv2.minEnclosingCircle(hull)
+    r_ekuiv = math.sqrt(luas / math.pi)
+    r0 = min(float(mr), 1.28 * r_ekuiv)
+    cx_abs, cy_abs, r_refit = _refit_radial_rim(
+        float(mcx) + x0, float(mcy) + y0, r0, gx, gy, w, h
+    )
+    rx = float(r_refit)
+    ry = float(r_refit)
+    sudut = 0.0
+    aspect = 1.0
 
-    # --- Fitur warna: HSV (saturasi, hue) + Lab (skor is_gold) ---
-    inner = cv2.erode(reg, _kernel_elips(_ganjil(pr * 0.4)))
-    if cv2.countNonZero(inner) < 20:
-        inner = reg
-    hsv_sub = np.ascontiguousarray(hsv[y0:y1, x0:x1])
-    rata_hsv = cv2.mean(hsv_sub, mask=inner)
+    edge_score, _, ok = _verifikasi_cincin_tepi(
+        cx_abs, cy_abs, rx, ry, sudut, circularity, edges_band, solid, w, h, edge_thr
+    )
+    if not ok:
+        return None
 
-    # Skor is_gold: di Lab, kuningan punya b* positif tinggi & a* sedikit positif
-    lab_sub = np.ascontiguousarray(lab_cie[y0:y1, x0:x1])
-    rata_lab = cv2.mean(lab_sub, mask=inner)
-    # rata_lab: (L_cie_scaled, a_cie, b_cie, 0) -- tapi ingat lab_cie sudah diskala
-    lab_b = rata_lab[2]  # b* channel (positif = kuning)
-    lab_a = rata_lab[1]  # a* channel
+    fitur = _ekstrak_fitur_roi(cx_abs, cy_abs, rx, ry, sudut, lab_u8, hsv, lap_map, w, h)
+    if fitur is None:
+        return None
 
-    # Heuristik is_gold: saturasi HSV tinggi + hue di zona kuning-oranye + b* Lab positif
-    sat_val = rata_hsv[1]
-    hue_val = rata_hsv[0]
-    is_gold_score = 0.0
-    if sat_val > 35 and 12 <= hue_val <= 40 and lab_b > 5:
-        is_gold_score = min(1.0, (sat_val - 35) / 80.0 + (lab_b - 5) / 30.0)
-    is_gold_score = round(float(np.clip(is_gold_score, 0.0, 1.0)), 3)
-
-    return {
-        "cx": ex + x0,
-        "cy": ey + y0,
+    kand_out = {
+        "cx": float(cx_abs),
+        "cy": float(cy_abs),
         "rx": rx,
         "ry": ry,
         "angle": sudut,
-        "aspect": ry / (rx + 1e-6),
-        "soliditas": soliditas,
-        "luas": luas,
-        "sat": rata_hsv[1],
-        "hue": rata_hsv[0],
-        "val": rata_hsv[2],
-        "lab_L": rata_lab[0],
-        "lab_a": lab_a,
-        "lab_b": lab_b,
-        "is_gold": is_gold_score,
-        "radius_px": float((rx + ry) / 2.0),
+        "aspect": aspect,
+        "circularity": round(circularity, 3),
+        "soliditas": round(soliditas, 3),
+        "luas": float(math.pi * rx * ry),
+        "radius_px": float(r_refit),
+        "edge_score": round(edge_score, 3),
+        "source": "watershed",
     }
+    kand_out.update(fitur)
+    return kand_out
 
 
-# ========================================================================================
-# KLASIFIKASI KOIN RUPIAH
-# ========================================================================================
-def klasifikasi_koin_rupiah(koin_list):
+def deteksi_hough_jalur_b(gray_bilat, lab_u8, hsv, lap_map, edges_band, gx, gy, solid, sensitivitas, c_hi, edge_thr):
     """
-    Klasifikasi koin berdasarkan ukuran relatif dan skor warna logam.
+    Jalur B: HoughCircles Adaptif + Radial Gradient Rim Refit + Edge-Ring Verification ketat.
+    """
+    h, w = gray_bilat.shape[:2]
+    min_dim = min(h, w)
+    min_r = max(18, int(round(min_dim * 0.045)))
+    max_r = max(min_r + 10, int(round(min_dim * 0.32)))
+    min_dist = max(20, int(round(min_dim * 0.09)))
+    param1 = max(65, int(c_hi))
+    param2 = int(np.clip(round(50.0 - 0.28 * float(sensitivitas)), 24, 48))
 
-    Diameter resmi (mm):
-      Rp 100 = 23.0  (perak, terkecil)
-      Rp 200 = 25.0  (perak)
-      Rp 500 Kuningan = 24.0  (kuning emas)
-      Rp 500 Perak = 27.0  (perak, terbesar)
-      Rp 1000 = 24.1  (perak tebal)
+    circles = cv2.HoughCircles(
+        gray_bilat,
+        cv2.HOUGH_GRADIENT,
+        dp=1.2,
+        minDist=min_dist,
+        param1=param1,
+        param2=param2,
+        minRadius=min_r,
+        maxRadius=max_r
+    )
+    if circles is None:
+        return []
 
-    Rasio ukuran relatif terhadap Rp 500 Perak (27mm):
-      Rp 100:   23.0/27.0 = 0.852
-      Rp 200:   25.0/27.0 = 0.926
-      Rp 500K:  24.0/27.0 = 0.889
-      Rp 1000:  24.1/27.0 = 0.893
-      Rp 500P:  27.0/27.0 = 1.000
+    kandidat = []
+    for c in circles[0]:
+        cx0, cy0, r0 = float(c[0]), float(c[1]), float(c[2])
+        cx, cy, r = _refit_radial_rim(cx0, cy0, r0, gx, gy, w, h)
+        edge_score, fg_ratio, ok = _verifikasi_cincin_tepi(
+            cx, cy, r, r, 0.0, 1.0, edges_band, solid, w, h, edge_thr
+        )
+        if not ok:
+            continue
+        fitur = _ekstrak_fitur_roi(cx, cy, r, r, 0.0, lab_u8, hsv, lap_map, w, h)
+        if fitur is None:
+            continue
+        if fg_ratio < 0.18 and fitur["std_L"] < 5.5 and fitur["lap_var"] < 35.0:
+            continue
+
+        kand_out = {
+            "cx": cx,
+            "cy": cy,
+            "rx": r,
+            "ry": r,
+            "angle": 0.0,
+            "aspect": 1.0,
+            "circularity": 1.0,
+            "soliditas": 1.0,
+            "luas": float(math.pi * r * r),
+            "radius_px": r,
+            "edge_score": round(edge_score, 3),
+            "source": "hough",
+        }
+        kand_out.update(fitur)
+        kandidat.append(kand_out)
+    return kandidat
+
+
+# ========================================================================================
+# 6. KLASIFIKASI PCD KLASIK 3 TAHAP (MURNI DIAMETER RESMI BI + WARNA CIE LAB & HSV)
+# ========================================================================================
+def klasifikasi_koin_rupiah(koin_list, px_per_mm_manual=None):
+    """
+    KLASIFIKASI PCD KLASIK DETERMINISTIK (3 TAHAP):
+      Tahap 1: Warna Emas (CIE Lab b_lab >= 139, HSV S >= 42, 12 <= H <= 38) pada ROI 70%
+               -> Rp 500 Kuningan (IDR_500_KUNING, 27.0 mm).
+      Tahap 2: Skala Spasial px_per_mm:
+               1) Kalibrasi manual (`px_per_mm_manual > 0`) jika diberikan.
+               2) Jangkar emas: `median(diameter_emas) / 27.0`.
+               3) Auto Scale:
+                  - Campuran (`len >= 2` & `max_d / min_d >= 1.11`): klaster teratas (`d >= max_d * 0.96`),
+                    `base_s = median(top_cluster) / 27.0`, fine-tune +-1.5% (step 0.2%) terhadap
+                    diameter resmi BI `[23.0, 24.15, 25.0, 27.0]`.
+                  - Seragam / koin tunggal (`len == 1` atau `max_d / min_d < 1.11`):
+                    `median(d_list) / 27.0` (default Rp 500 Perak, tidak pernah jangkar ke 23.0 mm).
+      Tahap 3: Klasifikasi Koin Non-Emas:
+               - Guard koin seragam (tanpa kalibrasi manual): bila `max_d / min_d < 1.11`,
+                 semua koin non-emas dalam +-8% dari `median(d_list)` -> seragam Rp 500 Perak.
+               - Pembeda halus Nikel (Rp 1000 vs Rp 200) khusus foto campuran:
+                 hanya pada rentang `24.00 <= est_mm <= 25.25` jika `b_lab - base_silver_b >= 3.2`
+                 (`base_silver_b = persentil ke-25 b_lab koin non-emas`) -> Rp 1000.
+               - Batas titik tengah resmi BI:
+                 `>= 26.00` -> Rp 500 Perak | `24.58..26.00` -> Rp 200 |
+                 `23.58..24.58` -> Rp 1000 | `< 23.58` -> Rp 100.
     """
     if not koin_list:
         return []
 
-    # Ambil koin bulat saja untuk referensi ukuran
-    koin_bulat = [c for c in koin_list if c["aspect"] >= 0.76]
-    if not koin_bulat:
-        koin_bulat = koin_list
+    ref_diams = [23.0, 24.15, 25.0, 27.0]
+    d_list = [2.0 * float(c.get("radius_px", 1.0)) for c in koin_list]
+    max_d = max(d_list)
+    min_d = max(min(d_list), 1e-6)
+    med_d = float(np.median(d_list))
+    ratio_span = max_d / min_d
 
-    # Radius terbesar diasumsikan Rp 500 Perak (27mm) sebagai referensi
-    max_r = max(c["radius_px"] for c in koin_bulat)
+    # Tahap 1: Pisahkan koin emas (Rp 500 Kuningan)
+    gold_coins = [
+        c for c in koin_list
+        if c.get("is_gold_flag", False) or float(c.get("is_gold", 0.0)) >= 0.48
+    ]
+    gold_ids = {id(c) for c in gold_coins}
+    non_gold = [c for c in koin_list if id(c) not in gold_ids]
 
+    # Tahap 2: Penentuan Skala px_per_mm
+    has_manual = (px_per_mm_manual is not None and float(px_per_mm_manual) > 0.0)
+    if has_manual:
+        px_per_mm = float(px_per_mm_manual)
+    elif gold_coins:
+        gold_diams = [2.0 * float(c.get("radius_px", 1.0)) for c in gold_coins]
+        px_per_mm = float(np.median(gold_diams)) / 27.0
+    elif len(d_list) >= 2 and ratio_span >= 1.11:
+        top_cluster = [d for d in d_list if d >= max_d * 0.96]
+        base_s = float(np.median(top_cluster)) / 27.0
+        best_err = float("inf")
+        best_scale = base_s
+        for mult in np.arange(0.985, 1.0151, 0.002):
+            s = base_s * float(mult)
+            if s <= 1e-6:
+                continue
+            total_err = 0.0
+            for diam_px in d_list:
+                est = diam_px / s
+                total_err += min((est - rd) ** 2 for rd in ref_diams)
+            if total_err < best_err:
+                best_err = total_err
+                best_scale = s
+        px_per_mm = best_scale
+    else:
+        # Seragam atau koin tunggal -> jangkar default ke 27.0 mm (Rp 500 Perak)
+        px_per_mm = med_d / 27.0
+
+    px_per_mm = max(float(px_per_mm), 1e-6)
+
+    # Guard seragam (tanpa kalibrasi manual dan tanpa jangkar emas)
+    is_uniform_uncalibrated = (
+        (not has_manual)
+        and (len(gold_coins) == 0)
+        and (len(d_list) == 1 or ratio_span < 1.11)
+    )
+
+    # Baseline b_lab perak (persentil ke-25 koin non-emas) khusus untuk foto campuran
+    is_mixed_photo = (len(non_gold) >= 2) and (not is_uniform_uncalibrated)
+    base_silver_b = (
+        float(np.percentile([float(c.get("lab_b_u8", 128.0)) for c in non_gold], 25))
+        if is_mixed_photo else 128.0
+    )
+
+    # Tahap 3: Klasifikasi akhir setiap koin
     hasil = []
-    for c in koin_list:
-        if c["aspect"] < 0.76:
+    for idx_c, c in enumerate(koin_list):
+        diam_px = d_list[idx_c]
+        est_mm = diam_px / px_per_mm
+        c["est_mm"] = round(est_mm, 2)
+        c["px_per_mm_used"] = px_per_mm
+
+        if float(c.get("aspect", 1.0)) < 0.80:
+            c["status"] = "Meragukan"
             hasil.append("UNCLASSIFIED")
             continue
 
-        rel = c["radius_px"] / max(max_r, 1e-6)
-        is_gold = c.get("is_gold", 0.0)
-
-        # Koin kuningan (Rp 500 Kuningan): deteksi berdasarkan warna
-        if is_gold >= 0.35:
+        # 1. Koin Emas -> Rp 500 Kuningan
+        if id(c) in gold_ids:
+            c["status"] = "Terklasifikasi"
             hasil.append("IDR_500_KUNING")
             continue
 
-        # Klasifikasi berdasarkan ukuran relatif (koin perak)
-        if rel >= 0.96:
-            # Terbesar: Rp 500 Perak
+        # 2. Guard koin seragam (tanpa kalibrasi manual) -> Rp 500 Perak seragam
+        if is_uniform_uncalibrated and (abs(diam_px - med_d) / max(med_d, 1e-6) <= 0.08):
+            c["status"] = "Terklasifikasi"
             hasil.append("IDR_500_PERAK")
-        elif rel >= 0.90:
-            # Sedang-besar: Rp 200 (25mm) atau Rp 1000 (24.1mm)
-            # Rp 1000 cenderung lebih tebal/gelap di gambar, tapi sulit dibedakan dari ukuran saja
-            # Gunakan kecerahan: Rp 1000 (nikel) cenderung lebih gelap dari Rp 200 (aluminium)
-            if c.get("lab_L", 70) < 62:
-                hasil.append("IDR_1000")
-            else:
-                hasil.append("IDR_200")
-        elif rel >= 0.86:
-            # Zona ambang Rp 200 / Rp 1000
-            if c.get("lab_L", 70) < 62:
-                hasil.append("IDR_1000")
-            else:
-                hasil.append("IDR_200")
+            continue
+
+        # 3. Validasi rentang diameter wajar Rupiah
+        if est_mm < 21.0 or est_mm > 29.5:
+            c["status"] = "Meragukan"
+            hasil.append("UNCLASSIFIED")
+            continue
+
+        # 4. Pembeda halus Nikel (Rp 1000 vs Rp 200) khusus foto campuran di zona 24.00..25.25 mm
+        b_lab_u8 = float(c.get("lab_b_u8", 128.0))
+        if is_mixed_photo and (24.00 <= est_mm <= 25.25) and ((b_lab_u8 - base_silver_b) >= 3.2):
+            kode = "IDR_1000"
+        elif est_mm >= 26.00:
+            kode = "IDR_500_PERAK"
+        elif est_mm >= 24.58:
+            kode = "IDR_200"
+        elif est_mm >= 23.58:
+            kode = "IDR_1000"
         else:
-            # Terkecil: Rp 100
-            hasil.append("IDR_100")
+            kode = "IDR_100"
+
+        c["status"] = "Terklasifikasi"
+        hasil.append(kode)
 
     return hasil
 
 
 # ========================================================================================
-# DETEKSI OPENCV ADAPTIF (PIPELINE UTAMA)
+# DETEKSI OPENCV ADAPTIF HYBRID (WATERSHED + HOUGHCIRCLES)
 # ========================================================================================
 def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
-                           use_clahe=False, remove_bg=False):
-    engine = "OpenCV Lab-Alas + Distance Transform + Watershed + fitEllipse"
+                           use_clahe=False, remove_bg=False, px_per_mm_manual=None):
+    engine = "OpenCV Classic PCD (Watershed + Hough + Radial Rim Refit + CIE Lab)"
     orig_h, orig_w = img.shape[:2]
     if min(orig_h, orig_w) < 40:
         return _laporan_kosong(engine), img.copy()
 
     sensitivitas = int(max(0, min(100, sensitivitas)))
 
-    # --- Preprocessing opsional -------------------------------------------------------
+    # --- 1. Auto Low-Light & White Balance Correction (sebelum preprocessing tepi) -----
+    img_enh, _ = auto_enhance_low_light(img)
+    img_edge_src = _apply_clahe(img_enh, clip_limit=2.3) if use_clahe else img_enh
+
+    # --- 2. Preprocessing opsional (Hapus Background cepat OpenCV < 1.5s, anti-melar) --
     rembg_used = False
+    bg_fg_mask = None
     if remove_bg:
-        img, rembg_used = _apply_rembg(img)
+        img_bg_clean, rembg_used, bg_fg_mask = _apply_rembg(img_enh)
+        img_clahe = _apply_clahe(img_bg_clean, clip_limit=2.3) if use_clahe else img_bg_clean
+    else:
+        img_clahe = img_edge_src
 
-    if use_clahe:
-        img = _apply_clahe(img)
+    # --- Normalisasi ukuran proses (maks 900px) ---------------------------------------
+    scale_ratio = min(float(PANJANG_PROSES) / float(max(orig_h, orig_w)), 2.0)
+    proc_w = max(32, int(round(orig_w * scale_ratio)))
+    proc_h = max(32, int(round(orig_h * scale_ratio)))
+    interp = cv2.INTER_AREA if scale_ratio < 1.0 else cv2.INTER_LINEAR
+    kecil = cv2.resize(img_clahe, (proc_w, proc_h), interpolation=interp)
+    kecil_edge = cv2.resize(img_edge_src, (proc_w, proc_h), interpolation=interp) if bg_fg_mask is not None else kecil
 
-    # --- Skala proses (isotropik) -----------------------------------------------------
-    skala = min(PANJANG_PROSES / float(max(orig_h, orig_w)), 2.0)
-    proc_w = max(32, int(round(orig_w * skala)))
-    proc_h = max(32, int(round(orig_h * skala)))
-    interp = cv2.INTER_AREA if skala < 1.0 else cv2.INTER_LINEAR
-    kecil = cv2.resize(img, (proc_w, proc_h), interpolation=interp)
-    k_blur = _ganjil(min(proc_w, proc_h) * 0.01, minimum=5)
+    # Preprocessing tajam: Sobel gx/gy & Canny pada citra grayscale ASLI (sebelum remove_bg)
+    gray_bilat, l_ch_raw = _extract_edge_gray(kecil_edge, use_clahe=use_clahe)
+    gx = cv2.Sobel(gray_bilat, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray_bilat, cv2.CV_32F, 0, 1, ksize=3)
+    edges, c_hi = _auto_canny_edges(gray_bilat)
+    if bg_fg_mask is not None:
+        fg_mask_proc = cv2.resize(bg_fg_mask, (proc_w, proc_h), interpolation=cv2.INTER_NEAREST)
+        edges[fg_mask_proc <= 127] = 0
+    edges_band = cv2.dilate(edges, _kernel_elips(7))
+
+    k_blur = _ganjil(min(proc_w, proc_h) * 0.008, minimum=5)
     buram = cv2.GaussianBlur(kecil, (k_blur, k_blur), 0)
-
     lab = konversi_lab_cie(buram)
-    hsv = cv2.cvtColor(buram, cv2.COLOR_BGR2HSV)
+    lab_u8 = cv2.cvtColor(kecil_edge, cv2.COLOR_BGR2LAB)
+    hsv = cv2.cvtColor(kecil_edge, cv2.COLOR_BGR2HSV)
+    lap_map = cv2.Laplacian(l_ch_raw, cv2.CV_32F, ksize=3)
 
-    # --- 1-3. Alas, foreground, pembersihan ------------------------------------------
+    # --- Jalur A: Segmentasi Kontur & Watershed + Radial Gradient Rim Refit ---------
     model_latar = estimasi_model_latar(lab)
     fg, _ = buat_mask_foreground(lab, model_latar, sensitivitas)
     solid = bersihkan_mask(fg)
+    dist = hitung_distance_transform(solid)
+    min_r_dt = max(14.0, 0.024 * min(proc_h, proc_w))
+    puncak = cari_puncak_koin(dist, min_r_dt)
 
-    # === Pipeline images: mask_foreground & morfologi ===
+    edge_thr = float(np.clip(0.45 + (55.0 - float(sensitivitas)) * 0.0015, 0.39, 0.56))
+
+    kandidat_mentah = []
+    if puncak:
+        penanda, bg_id = segmentasi_watershed(buram, solid, puncak)
+        for i, p in enumerate(puncak):
+            res_a = analisis_wilayah(penanda, solid, lab_u8, hsv, lap_map, edges_band, gx, gy, p, i + 1, bg_id, edge_thr)
+            if res_a is not None:
+                kandidat_mentah.append(res_a)
+    else:
+        penanda = np.zeros((proc_h, proc_w), dtype=np.int32)
+
+    # --- Jalur B: HoughCircles Adaptif (tangkap koin perak terang di alas putih) ------
+    kand_hough = deteksi_hough_jalur_b(
+        gray_bilat, lab_u8, hsv, lap_map, edges_band, gx, gy, solid, sensitivitas, c_hi, edge_thr
+    )
+    kandidat_mentah.extend(kand_hough)
+
+    # === Siapkan visualisasi X-Ray Pipeline PCD (selalu terisi) =======================
     pipeline_images = {}
+    pipeline_images["original"] = _encode_pipeline_image(kecil)
+    pipeline_images["clahe"] = _encode_pipeline_image(cv2.cvtColor(gray_bilat, cv2.COLOR_GRAY2BGR))
+    pipeline_images["blur"] = _encode_pipeline_image(buram)
     pipeline_images["mask_foreground"] = _encode_pipeline_image(fg)
     pipeline_images["morfologi"] = _encode_pipeline_image(solid)
 
-    # --- 4. Distance Transform + puncak ----------------------------------------------
-    dist = hitung_distance_transform(solid)
-    min_r = max(6.0, 0.016 * min(proc_h, proc_w))
-    puncak = cari_puncak_koin(dist, min_r)
-
-    # === Pipeline image: distance_transform (heatmap JET/TURBO) ===
     dist_vis = None
     if dist.max() > 0:
-        dist_norm = np.clip(dist / dist.max() * 255, 0, 255).astype(np.uint8)
+        dist_norm = np.clip(dist / dist.max() * 255.0, 0, 255).astype(np.uint8)
         try:
             dist_vis = cv2.applyColorMap(dist_norm, cv2.COLORMAP_TURBO)
         except Exception:
             dist_vis = cv2.applyColorMap(dist_norm, cv2.COLORMAP_JET)
+    else:
+        dist_vis = np.zeros_like(kecil)
     pipeline_images["distance_transform"] = _encode_pipeline_image(dist_vis)
 
-    if not puncak:
+    ws_vis = buram.copy()
+    ws_vis[penanda == -1] = [0, 0, 255]
+
+    if not kandidat_mentah:
+        pipeline_images["watershed_final"] = _encode_pipeline_image(ws_vis)
         result = _laporan_kosong(engine)
         result["pipeline_images"] = pipeline_images
         result["rembg_used"] = rembg_used
-        return result, img.copy()
+        if rembg_used:
+            result["bg_removed_image"] = pipeline_images["original"]
+        return result, img_clahe.copy()
 
-    r_ref = float(np.percentile([p[2] for p in puncak], 90))
-    r_min_final = max(min_r * 0.8, 0.28 * r_ref)
+    # --- Skor Gabungan + NMS Ketat (Containment + Overlap) ----------------------------
+    area_ref = math.pi * (0.20 * min(proc_w, proc_h)) ** 2
+    for c in kandidat_mentah:
+        area_norm = min(1.0, c["luas"] / max(area_ref, 1.0))
+        jalur_bonus = 0.08 if c.get("source") == "watershed" else 0.0
+        c["combo_score"] = 0.55 * c["edge_score"] + 0.25 * c["circularity"] + 0.15 * area_norm + jalur_bonus
 
-    # --- 5. Watershed + fitEllipse ----------------------------------------------------
-    penanda, bg_id = segmentasi_watershed(buram, solid, puncak)
-
-    kandidat_mentah = []
-    for i, p in enumerate(puncak):
-        hasil = analisis_wilayah(penanda, solid, hsv, lab, p, i + 1, bg_id)
-        if hasil is None:
-            continue
-        if hasil["soliditas"] < 0.75:      # bentuk cekung = celah antar koin / bukan koin
-            continue
-        if hasil["aspect"] < 0.38:         # terlalu lonjong untuk koin
-            continue
-        if math.sqrt(hasil["rx"] * hasil["ry"]) < r_min_final:
-            continue
-        kandidat_mentah.append(hasil)
-
-    # --- 6. Dedup: 1 koin = 1 elips ---------------------------------------------------
-    kandidat_mentah.sort(key=lambda c: -c["luas"])
+    kandidat_mentah.sort(key=lambda c: -c["combo_score"])
     diterima = []
     for c in kandidat_mentah:
-        if any(fraksi_tumpang_tindih(c, d) > 0.30 for d in diterima):
-            continue
-        diterima.append(c)
+        dup = False
+        for d in diterima:
+            dist_c = math.hypot(c["cx"] - d["cx"], c["cy"] - d["cy"])
+            if dist_c < max(d["radius_px"], c["radius_px"]) * 0.90:
+                dup = True
+                break
+            if dist_c < (c["radius_px"] + d["radius_px"]) * 0.78:
+                dup = True
+                break
+            if fraksi_tumpang_tindih(c, d) > 0.30:
+                dup = True
+                break
+        if not dup:
+            diterima.append(c)
+
+    # Filter konsistensi rasio ukuran Rupiah (buang koin hantu kecil < 0.60 * r_max)
+    if len(diterima) >= 2:
+        r_max_all = max(c["radius_px"] for c in diterima)
+        diterima = [c for c in diterima if c["radius_px"] >= r_max_all * 0.60]
 
     if not diterima:
+        pipeline_images["watershed_final"] = _encode_pipeline_image(ws_vis)
         result = _laporan_kosong(engine)
         result["pipeline_images"] = pipeline_images
         result["rembg_used"] = rembg_used
-        return result, img.copy()
+        if rembg_used:
+            result["bg_removed_image"] = pipeline_images["original"]
+        return result, img_clahe.copy()
 
-    # --- 7. Konversi koordinat: proses -> asli (untuk anotasi) -> kanvas (untuk frontend)
+    # --- Konversi koordinat: proses -> asli -> kanvas ---------------------------------
     fx = orig_w / float(proc_w)
     fy = orig_h / float(proc_h)
     sx_kanvas = target_w / float(proc_w)
@@ -868,22 +1339,23 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
         koin.append({
             "cx": cx_o, "cy": cy_o, "rx": rx_o, "ry": ry_o, "angle": ang_o,
             "aspect": c["aspect"], "sat": c["sat"], "hue": c["hue"],
-            "val": c.get("val", 0), "is_gold": c.get("is_gold", 0.0),
-            "radius_px": c.get("radius_px", 0.0),
-            "lab_L": c.get("lab_L", 0), "lab_a": c.get("lab_a", 0), "lab_b": c.get("lab_b", 0),
+            "val": c.get("val", 0.0), "is_gold": c.get("is_gold", 0.0),
+            "is_gold_flag": c.get("is_gold_flag", False),
+            "nikel_score": c.get("nikel_score", 0.0),
+            "std_L": c.get("std_L", 0.0), "lap_var": c.get("lap_var", 0.0),
+            "edge_score": c.get("edge_score", 0.0), "source": c.get("source", "hybrid"),
+            "radius_px": float((rx_o + ry_o) / 2.0),
+            "lab_L": c.get("lab_L", 0.0), "lab_a": c.get("lab_a", 0.0), "lab_b": c.get("lab_b", 0.0),
+            "lab_b_u8": c.get("lab_b_u8", 128.0),
             "k_cx": cx_k, "k_cy": cy_k, "k_rx": rx_k, "k_ry": ry_k, "k_ang": ang_k,
         })
     koin = urutkan_baca(koin)
 
-    # --- 8. Klasifikasi Rupiah + laporan -----------------------------------------------
-    kode_list = klasifikasi_koin_rupiah(koin)
+    # --- Klasifikasi Rupiah PCD Klasik (Diameter BI + CIE Lab/HSV) + laporan ----------
+    kode_list = klasifikasi_koin_rupiah(koin, px_per_mm_manual=px_per_mm_manual)
+    px_per_mm_used = float(koin[0].get("px_per_mm_used", 0.0)) if koin else 0.0
 
-    # Visualisasi watershed_final
-    ws_vis = buram.copy()
-    # Gambar batas watershed (garis -1)
-    ws_vis[penanda == -1] = [0, 0, 255]
-
-    annotated = img.copy()
+    annotated = img_clahe.copy()
     tebal = max(2, int(round(max(orig_h, orig_w) * 0.003)))
     skala_font = max(0.45, min(1.3, max(orig_h, orig_w) / 1600.0))
 
@@ -894,8 +1366,14 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
     rincian_jenis = Counter()
     daftar_koin_kanvas = []
 
-    for idx, (c, kode_final) in enumerate(zip(koin, kode_list)):
+    for c, kode_final in zip(koin, kode_list):
         total_koin += 1
+        r_px = float((c["rx"] + c["ry"]) / 2.0)
+        print(
+            f"[PCD] Coin #{total_koin} | r={r_px:.1f}px | est_mm={c.get('est_mm', 0.0):.2f} | "
+            f"b_lab={c.get('lab_b_u8', 128.0):.1f} | H={c.get('hue', 0.0):.1f} | S={c.get('sat', 0.0):.1f} "
+            f"-> FINAL={kode_final}"
+        )
 
         if kode_final in KATALOG_KOIN:
             terklasifikasi += 1
@@ -904,12 +1382,17 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
             rincian_jenis[info["label"]] += 1
             warna = (16, 185, 129)
             label = f"#{total_koin} {info['label']}"
+            status_koin = c.get("status", "Terklasifikasi")
+            nom_val = info["nominal"]
+            lbl_short = info["label"]
         else:
             tidak_terklasifikasi += 1
             warna = (11, 158, 245)
-            label = f"#{total_koin} Unclassified"
+            label = f"#{total_koin} Meragukan"
+            status_koin = "Meragukan"
+            nom_val = 0
+            lbl_short = "Meragukan"
 
-        # Radius rata-rata di koordinat asli (piksel)
         radius_px_orig = float((c["rx"] + c["ry"]) / 2.0)
 
         daftar_koin_kanvas.append({
@@ -919,19 +1402,24 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
             "ry": max(5, int(round(c["k_ry"]))),
             "angle": round(c["k_ang"], 4),
             "code": kode_final,
+            "nominal": nom_val,
+            "value": nom_val,
+            "label": lbl_short,
+            "status": status_koin,
             "radius_px": round(radius_px_orig, 2),
+            "est_mm": c.get("est_mm", 0.0),
             "is_gold": c.get("is_gold", 0.0),
+            "is_garuda": False,
+            "nikel_score": c.get("nikel_score", 0.0),
+            "edge_score": c.get("edge_score", 0.0),
         })
 
-        # Gambar elips pada gambar visualisasi watershed
         cv2.ellipse(
             ws_vis,
-            (int(round(c["cx"] / fx * skala)), int(round(c["cy"] / fy * skala))),
-            (max(2, int(round(c["rx"] / fx * skala))), max(2, int(round(c["ry"] / fy * skala)))),
+            (int(round(c["cx"] / fx)), int(round(c["cy"] / fy))),
+            (max(2, int(round(c["rx"] / fx))), max(2, int(round(c["ry"] / fy)))),
             math.degrees(c["angle"]), 0, 360, (0, 255, 0), 2
         )
-
-        # Gambar elips pada annotated (gambar asli)
         cv2.ellipse(
             annotated,
             (int(round(c["cx"])), int(round(c["cy"]))),
@@ -945,18 +1433,22 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
         )
 
     pipeline_images["watershed_final"] = _encode_pipeline_image(ws_vis)
+    pipeline_images["result"] = _encode_pipeline_image(annotated)
 
     laporan = {
         "total_semua_koin": total_koin,
         "berhasil_diklasifikasi": terklasifikasi,
         "tidak_terklasifikasi": tidak_terklasifikasi,
         "total_estimasi_idr": round(total_estimasi_idr),
+        "px_per_mm": round(px_per_mm_used, 3),
         "engine_digunakan": engine,
         "rincian_per_jenis": dict(rincian_jenis),
         "daftar_koin": daftar_koin_kanvas,
         "pipeline_images": pipeline_images,
         "rembg_used": rembg_used,
     }
+    if rembg_used:
+        laporan["bg_removed_image"] = pipeline_images["original"]
     return laporan, annotated
 
 
@@ -964,10 +1456,11 @@ def deteksi_opencv_adaptif(img, target_w=800, target_h=520, sensitivitas=55,
 # PEMROSES UTAMA (100% OpenCV)
 # ========================================================================================
 def proses_array_gambar(img, target_w=800, target_h=520, sensitivitas=55,
-                        use_clahe=False, remove_bg=False):
+                        use_clahe=False, remove_bg=False, px_per_mm_manual=None):
     return deteksi_opencv_adaptif(
         img, target_w=target_w, target_h=target_h,
-        sensitivitas=sensitivitas, use_clahe=use_clahe, remove_bg=remove_bg
+        sensitivitas=sensitivitas, use_clahe=use_clahe,
+        remove_bg=remove_bg, px_per_mm_manual=px_per_mm_manual
     )
 
 
@@ -976,13 +1469,17 @@ def proses_array_gambar(img, target_w=800, target_h=520, sensitivitas=55,
 # ========================================================================================
 if FLASK_AVAILABLE:
     app = Flask(__name__)
-    CORS(app)
+    if CORS is not None:
+        CORS(app)
 
     @app.after_request
-    def disable_cache(response):
+    def add_headers(response):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
         return response
 
     @app.route("/")
@@ -991,29 +1488,45 @@ if FLASK_AVAILABLE:
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return resp
 
-    @app.route("/api/health", methods=["GET"])
+    @app.route("/api/health", methods=["GET", "OPTIONS"])
+    @app.route("/health", methods=["GET", "OPTIONS"])
+    @app.route("/status", methods=["GET", "OPTIONS"])
     def health_endpoint():
+        if request.method == "OPTIONS":
+            return ("", 204)
         return jsonify({
             "status": "ok",
+            "online": True,
             "engine": "OpenCV (100% PCD)",
-            "rembg_available": REMBG_AVAILABLE,
+            "rembg_available": True,
+            "rembg_native": REMBG_AVAILABLE,
             "pecahan_rupiah": list(KATALOG_KOIN.keys()),
         })
 
-    @app.route("/api/detect", methods=["POST"])
+    @app.route("/api/detect", methods=["POST", "OPTIONS"])
     def detect_endpoint():
+        if request.method == "OPTIONS":
+            return ("", 204)
+
         img = None
         target_w = 800
         target_h = 520
         sensitivitas = 55
         use_clahe = False
         remove_bg = False
+        px_per_mm_manual = None
+
+        def _ke_float_opt(val):
+            try:
+                v = float(val)
+                return v if v > 0 else None
+            except Exception:
+                return None
 
         if "image" in request.files:
             file_storage = request.files["image"]
             img_bytes = file_storage.read()
             np_arr = np.frombuffer(img_bytes, np.uint8)
-            # Gunakan IMREAD_UNCHANGED untuk mendukung PNG transparan
             img_raw = cv2.imdecode(np_arr, cv2.IMREAD_UNCHANGED)
             img = _handle_alpha_channel(img_raw)
             target_w = _ke_int(request.form.get("canvas_w", 800), 800)
@@ -1021,6 +1534,7 @@ if FLASK_AVAILABLE:
             sensitivitas = _ke_int(request.form.get("sensitivitas", 55), 55)
             use_clahe = _ke_bool(request.form.get("use_clahe", False))
             remove_bg = _ke_bool(request.form.get("remove_bg", False))
+            px_per_mm_manual = _ke_float_opt(request.form.get("px_per_mm", None))
         else:
             payload = request.get_json(silent=True) or {}
             img_b64 = payload.get("image_base64", "")
@@ -1029,6 +1543,7 @@ if FLASK_AVAILABLE:
             sensitivitas = _ke_int(payload.get("sensitivitas", 55), 55)
             use_clahe = _ke_bool(payload.get("use_clahe", False))
             remove_bg = _ke_bool(payload.get("remove_bg", False))
+            px_per_mm_manual = _ke_float_opt(payload.get("px_per_mm", None))
             if "," in img_b64:
                 img_b64 = img_b64.split(",", 1)[1]
             if img_b64:
@@ -1043,7 +1558,6 @@ if FLASK_AVAILABLE:
         if img is None:
             return jsonify({"status": "error", "message": "Gagal membaca file gambar"}), 400
 
-        # Pastikan 3-channel BGR
         if img.ndim == 2:
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
         elif img.ndim == 3 and img.shape[2] == 4:
@@ -1056,23 +1570,25 @@ if FLASK_AVAILABLE:
         try:
             laporan, _ = proses_array_gambar(
                 img, target_w=target_w, target_h=target_h,
-                sensitivitas=sensitivitas, use_clahe=use_clahe, remove_bg=remove_bg
+                sensitivitas=sensitivitas, use_clahe=use_clahe,
+                remove_bg=remove_bg, px_per_mm_manual=px_per_mm_manual
             )
         except Exception as e:
             return jsonify({"status": "error", "message": f"Gagal memproses gambar: {e}"}), 500
 
-        laporan["rembg_available"] = REMBG_AVAILABLE
+        laporan["rembg_available"] = True
+        laporan["rembg_native"] = REMBG_AVAILABLE
         return jsonify({"status": "ok", "laporan": laporan})
 
 if __name__ == "__main__":
     if FLASK_AVAILABLE:
         print("=" * 65)
         print("  SISTEM DETEKSI KOIN RUPIAH INDONESIA")
-        print("  100% Murni Pengolahan Citra Digital (OpenCV)")
+        print("  100% Murni Pengolahan Citra Digital (OpenCV Hybrid)")
         print("  Pecahan: Rp 100, Rp 200, Rp 500 (Perak/Kuningan), Rp 1000")
-        print(f"  rembg tersedia: {REMBG_AVAILABLE}")
+        print(f"  rembg native: {REMBG_AVAILABLE} (OpenCV GrabCut fallback aktif)")
         print("=" * 65)
         print("[SERVER] Menjalankan di http://127.0.0.1:5000")
         app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
     else:
-        print("[ERROR] Flask / flask-cors belum terpasang: pip install flask flask-cors")
+        print("[ERROR] Flask belum terpasang: pip install flask flask-cors")
